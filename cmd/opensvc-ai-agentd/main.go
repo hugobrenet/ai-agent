@@ -28,6 +28,7 @@ import (
 	"github.com/opensvc/ai-agent/internal/llm"
 	"github.com/opensvc/ai-agent/internal/llmfactory"
 	"github.com/opensvc/ai-agent/internal/mcpclient"
+	"github.com/opensvc/ai-agent/internal/repository"
 )
 
 const maxHTTPHeaderBytes = 64 << 10
@@ -70,6 +71,10 @@ func main() {
 	if err != nil {
 		log.Fatalf("load documentation configuration: %v", err)
 	}
+	repositoryConfig, err := config.LoadRepository()
+	if err != nil {
+		log.Fatalf("load repository configuration: %v", err)
+	}
 
 	models, err := llmfactory.NewModels(modelConfigs, nil)
 	if err != nil {
@@ -105,9 +110,19 @@ func main() {
 	} else {
 		log.Printf("code: none configured, no code search")
 	}
+	// The repositories the user names are read on om3, whose services
+	// deploy them; oc3 reads none.
+	var om3Repositories agent.RepositorySource
+	if repositoryConfig.Enabled() {
+		om3Repositories = repository.NewShelf(&http.Client{Timeout: 2 * time.Minute}, log.Printf)
+		om3Prompt += "\n" + om3.RepositoryPrompt
+		log.Printf("repository: the public repositories of %s read on om3", strings.Join(repositoryConfig.Hosts, ", "))
+	} else {
+		log.Printf("repository: none configured, no repository reading")
+	}
 	// om3 is always served; oc3 only when its MCP socket is configured.
 	specs := []backendSpec{{
-		name: "om3", socketPath: mcpConfig.OM3SocketPath, systemPrompt: om3Prompt, docs: om3Docs, code: om3Code, newMCPClient: om3.NewMCPClient,
+		name: "om3", socketPath: mcpConfig.OM3SocketPath, systemPrompt: om3Prompt, docs: om3Docs, code: om3Code, repositories: om3Repositories, newMCPClient: om3.NewMCPClient,
 		newAuthenticator: func(client *mcpclient.Client) api.Authenticator { return om3.NewAuthenticator(client) },
 	}}
 	if mcpConfig.OC3SocketPath != "" {
@@ -137,7 +152,7 @@ func main() {
 		}
 		backend, service, err := newBackend(spec, models, conversationStore, agent.Config{
 			Backend: spec.name, SystemPrompt: spec.systemPrompt, MaxIterations: agentConfig.MaxIterations, Timeout: agentConfig.Timeout,
-			SearchThreshold: agentConfig.SearchThreshold, SearchScoreRatio: agentConfig.SearchScoreRatio, Docs: spec.docs, Code: spec.code,
+			SearchThreshold: agentConfig.SearchThreshold, SearchScoreRatio: agentConfig.SearchScoreRatio, Docs: spec.docs, Code: spec.code, Repositories: spec.repositories,
 		}, serviceConfig)
 		if err != nil {
 			cancelStartup()
@@ -226,8 +241,10 @@ type backendSpec struct {
 	systemPrompt string
 	// docs gives the documentation the model searches, code the source code
 	// of the daemon; nil for none.
-	docs             agent.DocsSource
-	code             agent.CodeSource
+	docs agent.DocsSource
+	code agent.CodeSource
+	// repositories reads the repositories the user names; nil for none.
+	repositories     agent.RepositorySource
 	newMCPClient     func(string) (*mcpclient.Client, error)
 	newAuthenticator func(*mcpclient.Client) api.Authenticator
 }

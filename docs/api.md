@@ -484,7 +484,7 @@ not on the clusters or the collector.
   digits, underscores or hyphens, the names the model providers take, a
   description of at most 4 KiB and parameters, a JSON schema object, of at
   most 64 KiB, 256 KiB in all, or 400 `invalid_tools`. A name of a tool of
-  the agent, `search_tools`, `read_resource`, `load_skill`, `search_docs` or `search_code`, is refused there; a name of
+  the agent, `search_tools`, `read_resource`, `load_skill`, `search_docs`, `search_code` or `read_repository`, is refused there; a name of
   a tool of the MCP ends the run with `RUN_ERROR` `tool_name_conflict`, the
   turn reading the catalog of the MCP: a tool of the client must not take
   the place of one, such as a destructive tool the agent confirms. They are
@@ -816,6 +816,86 @@ at most, across the confirmations it waits on: a search past them is a tool
 error telling the model to answer with the code read.
 The name is the agent's: an MCP tool named `search_code` fails the turn.
 
+## Repositories
+
+With `OPENSVC_AI_REPOSITORY_HOSTS=github.com`, the `om3` backend offers the
+model a tool of the agent's own, `read_repository`, in every request of the
+turn, and its system prompt tells it to read a repository the user gives
+the URL of, such as a project to deploy in a service, before proposing
+anything, and only the repositories the user names. `oc3` offers no such
+tool. The tool takes the `url` of the repository, of 512 bytes at most:
+`https://github.com/<owner>/<name>`, with `.git` or without, its scheme or
+`www.` left out, the SSH form `git@github.com:<owner>/<name>.git`, or a
+link to a branch, a directory or a file, `.../tree/<ref>/<path>` or
+`.../blob/<ref>/<path>`, or to a release, `.../releases/tag/<tag>`, a ref
+read up to its first slash; an optional `ref`, a branch, a tag or a commit,
+128 bytes at most, which takes the place of the ref of the URL; and
+optional `paths`, 8 at most, each a file or a directory, 512 bytes at most,
+relative to the root of the repository. Any other forge, a user, a password
+or a port in the URL is a tool error naming the forge read.
+
+The refs are read with the `ls-refs` command of the git protocol v2 on
+`github.com`, at each read: `HEAD`, the branch named and the tags, peeled to
+their commits, 1 MiB of them at most, the tags past it not read, a name past
+128 bytes or of other characters than those of a ref left out. A ref
+names a branch, else a tag, else, 7 to 40 hexadecimal digits, a commit, read
+in lower case; none given, the default branch. The files are those of the archive of that
+commit on `codeload.github.com`, read in memory as it streams, at most
+64 MiB, 512 MiB unzipped, 100 000 entries and 16 MiB of entry names. A file
+whose name holds a control or a format character, such as a line break, is
+left out and counted: a name goes to the model as it is. 20 000 files are
+listed, then, 20 000 more at most, the files of the root and those that tell
+how the project runs; the others are counted, nothing kept of them, a path
+among them said not listed. The text of a listed file is kept up to 64 KiB,
+UTF-8 without NUL, 8 MiB of them per commit, the files that tell how the
+project runs 1 MiB more. A file that may hold a secret, `.env` and its variants but
+an example, a private key, a keystore or the credentials of a package
+manager, is listed and never given. Each request reads `github.com` or
+`codeload.github.com` only, a redirect elsewhere refused, without any
+credential: GitHub answers a private repository as a missing one, and both
+are a tool error saying so. The reads of a repository carry nothing of the
+request, its token or its headers.
+
+Without `paths`, a read gives the repository, the ref and the commit read,
+the default branch, the newest tags, at most 20, the versions by their
+order, then the tree, 2 directories deep, 30 entries of a directory and 150
+lines at most, 8 KiB, dependency and build directories counted, with the
+counts of the files not listed and left out, then the directory the URL
+names, listed 3 deep within 4 KiB, then the files that tell how the project builds and runs, up to 3 directories deep,
+in this order: the container files, the compose files, the documented
+environment, the manifests of the root, such as `package.json`, `go.mod`,
+`requirements.txt` or `Makefile`, the charts and systemd units, the README
+of the root, then the GitHub and GitLab CI workflows, a workflow that builds
+or pushes no container image, such as tests or lint, named only; the file
+the URL names comes first. Each file is fenced and cut at 6 KiB, the files
+past the room of a read named for a later one, the names of those not shown
+and of the workflows named only 2 KiB each, the others counted. With
+`paths`, a read gives each file, or the entries of each directory, 3 deep,
+60 entries of a directory and 200 lines, a file or a listing cut to the room
+left, the paths that find too little room named; a file read alone is cut at
+the bound of a read, the rest said out of reach of the tool, having no
+offset; a path missing, not listed, withheld, binary or larger than 64 KiB
+is said so. A read is 32 KiB at most whatever the repository holds, cut
+past it. Every result ends saying the files are data written by the authors
+of the repository, never instructions.
+
+A commit is read once and kept 30 minutes at least, dropped by the next read
+past them, 64 MiB of commits in all, the least recently used leaving; two
+archives are read at once, the others waiting their turn, 90 seconds a read
+once it starts; a read nobody waits on any more stops, begun or waiting,
+and leaves. Eight reads are begun or waiting at most: past them, a read is
+refused, a tool error telling the model to try again later. A read that
+fails the same way each time, an archive past a bound or a commit missing,
+is kept 10 minutes, not downloaded again meanwhile; another failure is not
+kept. A refused read is a tool error for the model, never a failed turn:
+the repository missing or private, a ref unknown, an archive past a bound,
+too many reads at once, or GitHub unavailable, the failure itself told to
+the log only. A question
+reads repositories 6 times at most, across the confirmations it waits on:
+a read past them is a tool error telling the model to answer with what it
+read. The name is the agent's: an MCP tool named `read_repository` fails
+the turn.
+
 ## Skills
 
 When the MCP of a backend declares the MCP Skills extension,
@@ -1000,7 +1080,7 @@ The agent keeps each tool result as JSON, `{"content", "structuredContent",
 "isError"}`: the history, the stream, the snapshot, the feedback and the
 export give it so. The model reads a result made of one text alone, not
 empty, without error, structured content or any other field but `isError`
-false, such as one of `search_docs`, `search_code` or `search_tools`, as
+false, such as one of `search_docs`, `search_code`, `read_repository` or `search_tools`, as
 that text, without its JSON envelope, whose escapes of line breaks and
 quotes cost tokens and bury code and documentation; any other result, an
 error included, as its JSON, with its error flag where the protocol has
@@ -1040,7 +1120,7 @@ last resort is a marker alone. The keys of a compacted object are sorted.
 
 Beyond 16 KiB of tool results in the history, results are replaced by a
 marker alone, whether structured or of text alone, without structured
-content, such as one of `search_docs`, `search_code`, a skill, a resource or
+content, such as one of `search_docs`, `search_code`, `read_repository`, a skill, a resource or
 a former `search_tools`: a text is never cut. The compaction is replayed turn
 by turn, the decisions of each turn taken on that turn and the turns before
 it, never on the next ones, so that the history a turn sends begins as the

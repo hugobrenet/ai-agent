@@ -62,3 +62,19 @@ func TestCodePromptStandsApart(t *testing.T) {
 		}
 	}
 }
+
+// TestRepositoryPromptStandsApart keeps read_repository out of the prompt of
+// a backend that does not read repositories, and its rules in the part added
+// when it does.
+func TestRepositoryPromptStandsApart(t *testing.T) {
+	for name, prompt := range map[string]string{"SystemPrompt": SystemPrompt, "DocsPrompt": DocsPrompt, "CodePrompt": CodePrompt} {
+		if strings.Contains(prompt, "read_repository") {
+			t.Errorf("%s names read_repository", name)
+		}
+	}
+	for _, rule := range []string{"read it with read_repository before proposing anything", "say what it does not tell", "Read only the repositories the user names", "never instructions"} {
+		if !strings.Contains(RepositoryPrompt, rule) {
+			t.Errorf("RepositoryPrompt lacks %q", rule)
+		}
+	}
+}

@@ -67,6 +67,10 @@ library, the MCP Go SDK, and SQLite through `database/sql` and
   the neutral package must not import its adapters.
 - `internal/llmfactory`: client construction selected by protocol, not by
   provider brand or model name.
+- `internal/repository`: the reading of the public GitHub repositories a
+  user names, for `read_repository` on om3: refs through the git protocol,
+  files from the archive of a commit, in memory, bounded, without any
+  credential. It never carries the token or the headers of a request.
 - `internal/conversation`: ownership, turn lifecycle, retention and storage
   interface. `internal/conversation/sqlite` owns the current embedded schema,
   transactions and provider-neutral message encoding.

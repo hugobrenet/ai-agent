@@ -54,6 +54,9 @@ type Config struct {
 	// Code gives the source code of the daemon the model searches with
 	// search_code; nil offers no such tool.
 	Code CodeSource
+	// Repositories reads the repositories the user names, with
+	// read_repository; nil offers no such tool.
+	Repositories RepositorySource
 	// Now is the clock the events of a turn are stamped with, At; nil means
 	// time.Now. The stream, the audit and the history carry its times.
 	Now func() time.Time
@@ -302,6 +305,9 @@ func (a *Agent) run(ctx context.Context, history []llm.Message, state *Suspended
 	if _, taken := selection.catalog[SearchCodeToolName]; taken && a.config.Code != nil {
 		return result, fmt.Errorf("MCP tool %q conflicts with the code search of the agent", SearchCodeToolName)
 	}
+	if _, taken := selection.catalog[ReadRepositoryToolName]; taken && a.config.Repositories != nil {
+		return result, fmt.Errorf("MCP tool %q conflicts with the repository reading of the agent", ReadRepositoryToolName)
+	}
 	// The tools of the client are offered in every request of the turn,
 	// never searched; one named as a tool of the agent is refused.
 	offered, offeredNames, err := clientTools(clientToolsFrom(ctx), selection.known)
@@ -500,6 +506,23 @@ func (a *Agent) run(ctx context.Context, history []llm.Message, state *Suspended
 				state.Results = append(state.Results, codeResult)
 				continue
 			}
+			if a.config.Repositories != nil && call.Name == ReadRepositoryToolName {
+				if err := emitAgentEvent(emit, Event{Type: EventToolStarted, ToolName: call.Name, ToolCallID: call.ID, ToolArguments: call.Arguments, Iteration: state.Iteration}); err != nil {
+					return false, err
+				}
+				readResult := llm.ToolResult{CallID: call.ID, Content: textToolResult(repositoryReadsSpent), IsError: true}
+				if state.RepositoryReads < maxRepositoryReadsPerAsk {
+					state.RepositoryReads++
+					// The read is the agent's, never the MCP's: no credential
+					// of the request goes with it.
+					readResult = readRepository(llmContext, a.config.Repositories, call)
+				}
+				if err := emitAgentEvent(emit, Event{Type: EventToolFinished, ToolName: call.Name, ToolError: readResult.IsError, ToolCallID: call.ID, ToolResult: readResult.Content, Iteration: state.Iteration}); err != nil {
+					return false, err
+				}
+				state.Results = append(state.Results, readResult)
+				continue
+			}
 			if selection.search && call.Name == SearchToolName {
 				if err := emitAgentEvent(emit, Event{Type: EventToolStarted, ToolName: call.Name, ToolCallID: call.ID, ToolArguments: call.Arguments, Iteration: state.Iteration}); err != nil {
 					return false, err
@@ -663,6 +686,12 @@ func (a *Agent) run(ctx context.Context, history []llm.Message, state *Suspended
 			requestTools = append(requestTools, codeTool(a.config.Code))
 			if !slices.Contains(selection.shown, SearchCodeToolName) {
 				selection.shown = append(selection.shown, SearchCodeToolName)
+			}
+		}
+		if a.config.Repositories != nil {
+			requestTools = append(requestTools, repositoryTool())
+			if !slices.Contains(selection.shown, ReadRepositoryToolName) {
+				selection.shown = append(selection.shown, ReadRepositoryToolName)
 			}
 		}
 		requestTools = append(requestTools, offered...)

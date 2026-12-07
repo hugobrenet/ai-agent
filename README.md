@@ -166,6 +166,22 @@ versions kept or being read, the latest code always among them, two read at
 once. A question searches the
 code 6 times at most. A mirror serves the same archives at its own URL.
 
+With `OPENSVC_AI_REPOSITORY_HOSTS=github.com`, the `om3` backend offers the
+model `read_repository`, the reading of a public GitHub repository the user
+names, such as a project to deploy in a service: its refs, through the git
+protocol on `github.com`, and the files of a commit, from its archive on
+`codeload.github.com`, read in memory. GitHub is the only forge, and a
+private repository is not read: the agent sends no credential. A read gives
+the default branch, the newest tags, the tree and the files that tell how
+the project builds and runs, such as its Dockerfile, compose files,
+manifests, CI workflows and README, 32 KiB at most; the model then reads
+other files by their paths. A file that may hold a secret, such as `.env`
+or a private key, is never given, nor a file whose name holds a control
+character. A commit is read once and kept 30 minutes at least, 64 MiB of
+commits in all, two read at once and eight begun or waiting, an archive of
+64 MiB at most; a question reads repositories 6 times at most. The agent then
+reaches GitHub on the network: leave the variable unset where it must not.
+
 For browser clients, set `OPENSVC_AI_CORS_ALLOWED_ORIGINS` to comma-separated
 webapp origins, or `*` to allow all origins. Empty by default. See the
 [browser client guide](docs/webapp.md#cors) for examples and restrictions.
@@ -187,6 +203,7 @@ webapp origins, or `*` to allow all origins. Empty by default. See the
 | `OPENSVC_AI_DOCS_URL` | unset: no documentation search | `https` URL of the root of the book, such as `https://book.opensvc.com/`; one naming its `llms.txt` is its directory |
 | `OPENSVC_AI_CODE_URL` | unset: no code search | `https` URL of a tar.gz archive of the om3 source holding `{ref}`, such as `https://codeload.github.com/opensvc/om3/tar.gz/{ref}` |
 | `OPENSVC_AI_CODE_REF` | `main` | git reference of the latest code, read by an `oc3` code search that names no version, or an `om3` one whose cluster version cannot be read |
+| `OPENSVC_AI_REPOSITORY_HOSTS` | unset: no repository reading | `github.com`, the only forge supported: the `om3` backend reads the public repositories the user names |
 | `OPENSVC_AI_CORS_ALLOWED_ORIGINS` | empty: no CORS | exact origins or `*` |
 | `OPENSVC_AI_MAX_CONCURRENT_ASKS` | `4` | 1 to 128: the runs of the whole instance, every user, backend and cluster together |
 | `OPENSVC_AI_MAX_CONCURRENT_ASKS_PER_USER` | `2`, or the instance limit if lower | 1 to the instance limit: the runs of one user of a backend and cluster at once |
